@@ -30792,7 +30792,7 @@ index 10fa2dd..a3b61bd 100644
          assert_eq!(app.screen(), Screen::Installing, "the stray tap did not reboot");
          // Past the guard the same tap reboots.
 diff --git a/crates/skyward-ui/src/app/prefs.rs b/crates/skyward-ui/src/app/prefs.rs
-index 2892995..6ea0f65 100644
+index 2892995..11891e2 100644
 --- a/crates/skyward-ui/src/app/prefs.rs
 +++ b/crates/skyward-ui/src/app/prefs.rs
 @@ -11,6 +11,31 @@ pub enum Slider {
@@ -31175,7 +31175,33 @@ index 2892995..6ea0f65 100644
          };
          *value = level.clamp(if which == Slider::Brightness { MIN_BRIGHTNESS } else { 0.0 }, 1.0);
          let value = *value;
-@@ -405,28 +738,416 @@ mod tests {
+@@ -402,31 +735,442 @@ mod tests {
+     use super::*;
+     use crate::app::testing::*;
+ 
++    #[test]
++    fn the_about_pages_cards_follow_the_foreground_too() {
++        // 关于本机那几张卡片走 `hero.card`：前景调薄时它必须一起透，否则
++        // 滑杆拉到底看着还是实的（2026-11-29 主人）。
++        let mut app = App::new(Screen::About, W, H, PPD);
++        let paper = crate::wallpaper::Wallpaper {
++            w: 8,
++            h: 8,
++            rgba: vec![128; 8 * 8 * 4],
++            source: std::sync::Arc::new(crate::wallpaper::Source { w: 8, h: 8, channels: 4, pixels: vec![128; 8 * 8 * 4] }),
++            pan_x: 0.5,
++            pan_y: 0.5,
++            softened: Default::default(),
++        };
++        app.state.wallpaper_paper = Some(paper);
++        app.state.foreground = 1.0;
++        assert_eq!(app.theme().hero.card.a, 255, "全实的前景，卡片也全实");
++        app.state.foreground = 0.25;
++        let faint = app.theme().hero.card.a;
++        assert!(faint < 100, "前景薄了卡片跟着透：alpha = {faint}");
++        assert_eq!(app.theme().pal.card.a, faint, "与页面卡片同一档");
++    }
++
      #[test]
      fn the_file_transfer_switch_has_the_runtime_follow_it() {
          let (f, i) = (fonts(), info());
@@ -31601,7 +31627,7 @@ index 2892995..6ea0f65 100644
      }
  
      #[test]
-@@ -474,7 +1195,7 @@ mod tests {
+@@ -474,7 +1218,7 @@ mod tests {
          assert_eq!(app.frame(&f, &i).title, "語言");
          tap_back(&mut app, &f, &i, 0);
          app.tick(1000);
@@ -31610,7 +31636,7 @@ index 2892995..6ea0f65 100644
          app.set_mounts(Ok(vec![MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: vec!["qseecomd".into()] }]));
          tap(&mut app, &f, &i, Action::Open(Screen::Language));
          tap(&mut app, &f, &i, Action::Language(Lang::En));
-@@ -482,6 +1203,8 @@ mod tests {
+@@ -482,6 +1226,8 @@ mod tests {
          app.tick(2000);
          tap_back(&mut app, &f, &i, 2000);
          app.tick(3000);
@@ -31619,7 +31645,7 @@ index 2892995..6ea0f65 100644
          tap(&mut app, &f, &i, Action::Open(Screen::Mount));
          tap(&mut app, &f, &i, Action::Unavailable("A partition in use can't be unmounted"));
          assert_eq!(app.toast.as_ref().map(|t| t.0.as_str()), Some("A partition in use can't be unmounted"), "as do its messages");
-@@ -570,11 +1293,11 @@ mod tests {
+@@ -570,11 +1316,11 @@ mod tests {
          let mut app = App::new(Screen::Settings, W, H, PPD);
          app.set_now(WINTER);
          tap(&mut app, &f, &i, Action::Open(Screen::TimeZone));
@@ -31633,7 +31659,7 @@ index 2892995..6ea0f65 100644
          assert_eq!(fmt::clock(WINTER, app.state.zone()), "12:00");
          tap_back(&mut app, &f, &i, 1000);
          tap_at(&mut app, &f, &i, Action::TimeZone(zone(UTC)), 2000);
-@@ -593,7 +1316,7 @@ mod tests {
+@@ -593,7 +1339,7 @@ mod tests {
          // Turned off, the switch leaves the clock in the zone it kept.
          tap(&mut app, &f, &i, Action::Toggle(Switch::SystemTimeZone));
          assert!(!app.state.follow_system_zone);
