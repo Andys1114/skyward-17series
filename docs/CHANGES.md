@@ -2,6 +2,7 @@
 
 | 版本 | 变更 |
 | --- | --- |
+| **v0.5.22** | 修 `/vendor` 卸不掉（v0.5.20 那处没修对）：`pin()` 找进程用的是 `/proc/PID/exe` 与配置路径的**精确字符串比较**，overlay、符号链接、KernelSU 的 umount 命名空间都会让两者不等，于是名单里的程序一个都认不出来，一条 `kept ... in memory` 都没有，`/vendor` 照旧 EBUSY。现在路径找不到就按文件名再找一次；锁文件不再要求 regular file（`/proc/PID/maps` 里可能有 `(deleted)`）；`release_partitions()` 遇到 EBUSY 自动降级为惰性卸载而不是让整个安装失败；`pin()` 加了诊断日志。**v0.5.20 与 v0.5.21 均已删除**，请直接用这一版 |
 | **v0.5.21** | 修刷包时报 `charge_full: "-1937387632": invalid digit found in string`：pudding 的内核把 `charge_full` 报成负数，按 `u64` 解析失败让整条电池信息读不出来，装东西前的电量检查跟着失败。现在负数当作「还没有值」；同时把只用于显示的字段（`temp`、`cycle_count`、`voltage_now`、`current_now`、`quick_charge_type`）全部改成宽松读——任何一个坏值都不该拦住刷机，只有 `capacity` 与 `status` 是必须的 |
 | **v0.5.20** | 修刷官改包时停在 `move off the installed system: unmount /vendor: Device or resource busy`：`wpa_supplicant` 是 Skyward 自己 spawn 的，可执行文件在 `/vendor/bin/hw/`，却不在安装前「锁进内存」的名单里，`/vendor` 上有进程映射着就卸不掉。现在把 Skyward 自己起的程序（supplicant 与 logd）也并进那份名单，`pin()` 会遍历它们的映射把文件锁住，`release_partitions()` 对该挂载点改用惰性卸载。三个机型同时生效 |
 | **v0.5.19** | 壁纸文件夹不再按输入逐字建目录：打字途中每次列目录改成只读，只有按「确认并读取」或从该页返回才真的创建文件夹（原来输 `/storage/emulated/0/Pictures` 会在根目录攒出 `/s`、`/sd`、`/sdc`……一堆空壳）；顺带同一批图不再重解缩略图；网络下载页的二维码重排：边长固定不再随剩余空间伸缩（模块不再落在半像素上）、白底板按静区撑满（深色主题下码框不再贴黑边）、说明文字接住折行后的真实下沿并改成可滚动页（原来英文/中文的最后一行会被拼音条盖住）；另从上游 PR #100 摘了两处防御：账户表补 Android 的 `inet`（3003，安全元件 socket 要它）、写 VINTF 描述前先建目录 |
