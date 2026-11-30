@@ -1,12 +1,12 @@
 {
-  "tag_name": "v0.5.20",
+  "tag_name": "v0.5.21",
   "assets": [
     {
-      "name": "skyward-v0.5.20-pudding-OS4.0.6.0.XPCCNXM.zip",
-      "size": 50563783,
-      "digest": "sha256:66c99042e48c22a5bb9af6a135486fbbabf960196a4147a915dcbc261d1d3602",
-      "url": "https://ghfast.top/https://github.com/mariusarva/skyward-pudding/releases/download/v0.5.20/skyward-v0.5.20-pudding-OS4.0.6.0.XPCCNXM.zip",
-      "browser_download_url": "https://github.com/mariusarva/skyward-pudding/releases/download/v0.5.20/skyward-v0.5.20-pudding-OS4.0.6.0.XPCCNXM.zip"
+      "name": "skyward-v0.5.21-pudding-OS4.0.6.0.XPCCNXM.zip",
+      "size": 50563482,
+      "digest": "sha256:ee131884a6ecf03344cc46c55cc3af3186a2bb09f937fa6cc1d8b99213b4aec0",
+      "url": "https://ghfast.top/https://github.com/mariusarva/skyward-pudding/releases/download/v0.5.21/skyward-v0.5.21-pudding-OS4.0.6.0.XPCCNXM.zip",
+      "browser_download_url": "https://github.com/mariusarva/skyward-pudding/releases/download/v0.5.21/skyward-v0.5.21-pudding-OS4.0.6.0.XPCCNXM.zip"
     }
   ]
 }
