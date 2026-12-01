@@ -58,6 +58,8 @@ stm_st54se_gpio → eSE1 → se_omapi → weaver(Thales / NXP) → weaver_first 
   播放时长看 `replay.length`，强度走 `FF_GAIN`。震动初始化失败也**不再拦 UI**
   （曾因一个 `?` 导致黑屏）
 - **点哪都震**：松手时只要这一下真做成了什么，就补一次马达轻点，不再只有返回键有
+- **首页出厂布局**：置顶 WiFi 与 Skyward 更新，两栏「刷机备份 / 文件模块 / 系统设置」，
+  其余六条在「其他」；每栏的图标与颜色也定好，点「恢复默认顺序」即回到这套
 - **手势密码**：解密页给九宫格；凭据按 AOSP 的 `patternToByteArray` 算，即点号加字符
   `'1'`（`"1258"` 的 ASCII），与 PIN 同一种形式；换过锁屏方式的机器会挑**同一 handle
   的兄弟** blob，不再串到上一个 handle 上
