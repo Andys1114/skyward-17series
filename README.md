@@ -1,179 +1,85 @@
-# Skyward for Xiaomi 17 (pudding)
+# Skyward for Xiaomi 17 series
 
-小米 17（`pudding`，本机系统 OS4.0.6.0.XPCCNXM）可用的 Skyward recovery：**双系统 + data 解密**都能用。
+小米 17 系列可用的 Skyward recovery：**解密 data + 刷第三方包/官改包 + 双系统**都通。
 
-基于 [kirklin/skyward](https://github.com/kirklin/skyward) **v0.3.1**（GPL-3.0）自编译。改动见 `patches/skyward-pudding-v0.3.15.patch`，完整改动清单见 `docs/audit/`。发布公告文案见 `docs/发布公告.md`。
+**一个镜像支持五台机器**，运行时按 `ro.boot.hardware.sku` 自己选配置。
 
-## 这一版做了什么
+基于 [kirklin/skyward](https://github.com/kirklin/skyward) v0.5.0（GPL-3.0）自编译。
 
-上游把 `pudding` 列在“施工中”，明确不解密 data。原因有三层，逐层解决：
+## 支持机型
 
-| # | 问题 | 解决 |
-|---|---|---|
-| 1 | 分区末尾缺 AVB 结构 | 按原厂布局补 `AVB0`（4096 对齐处，512 字节）+ `AVBf`（分区末 64 字节），摘要 = SHA256(镜像[0:L]) |
-| 2 | 构建里没有任何解密服务 | 配置补 `qseecomd` / `hlosminkdaemon` / `onekeymint` / `gatekeeper-rust`，并加载 `stm_nfc_i2c` |
-| 3 | 用户 secret 绑在 Thales weaver 上，recovery 里解不开 | 改 `data.rs`：记录的保护者绑 weaver 时，直接改用同目录带 `.secdis`+`.pwd` 的 gatekeeper 绑定 blob |
-| 4 | 重启页的「下次启动」显示“无法读取” | 配置补第六条 `android.hardware.boot-service.qti`：recovery 里原本没起 boot control，读不到也切不了槽 |
-| 5 | 启动那几秒提示与实际不符 | `prepare()` 未完成时显示“正在准备分区与服务”，完成后再切到“正在用记住的密码解密” |
-| 6 | 共享依赖的内核模块被 insmod 两次 | `skyward-modules` 跨请求名共用一个已加载集合 |
+| codename | 机型 | 马达 | 安全元件 |
+| --- | --- | --- | --- |
+| `pudding` | Xiaomi 17 | qcom-hv-haptics | ST54 |
+| `pandora` | 17 Pro | qcom-hv-haptics | NXP |
+| `popsicle` | 17 Pro Max | Cirrus CS40L26 | NXP |
+| `byron` | 17 Max | qcom-hv-haptics | 待确认 |
+| `nezha` | 17 Ultra | qcom-hv-haptics | 待确认 |
 
-另外加了几项自用改动：
-
-- **开机直接进解锁页**，键盘自动就位
-- **记住密码**：勾选后密码存 `/metadata/skyward/credential`（0600），下次开机自动解密；密码变了会自动删除、只试一次
-- **解密成功直接回主页**（不再有“已解密/完成”的确认页），失败留在解密页
-- **界面优先**：`prepare()` 放到后台线程，首帧不再等 super 映射与服务就绪；准备完成后自动重读一次槽位
-- **不解密 999（分身）**：HyperOS 的第二空间凭据由主用户代持，开它是页面没在等的第二次解锁，会卡住；直接跳过，主用户照常解密
-- **触摸等待放宽到 10 秒**：面板后到会自动恢复触摸，不再误判成“没有面板”
-- **文件管理提到首页**：首页工具区第一行就是文件管理，高级页里的入口也保留
-- **WiFi 两个开关**：「自动连接」启动时开 WiFi 并连记住的网络；「记住密码」连上后保存密码，关掉立即忘记。密码明文存在 `/metadata/skyward/wlan`（0600，root）。两个开关和总开关一起放在 WLAN 页顶部，首页与设置 → WiFi 只留入口
-- **WiFi 起不来的两种情形都兜住**：驱动先建 `/sys/class/net/wlan0` 再应答 ioctl，中间撞上 ENODEV 会重试；整条起不来时自动重开，最多 3 次
-- **连接提速**：等网络时每 3 秒补一次扫描；DHCP 失败 3 秒重试；WLAN 驱动提前到服务启动阶段加载（实测开 WLAN 到联网从 19.4 秒降到 12.5 秒）
-
-## 近期新增（v0.3.2 → v0.3.7）
-
-- **U 盘文件管理**：文件管理页顶部与「内部存储」并排切换，可浏览 U 盘全部文件；高级页另有入口
-- **手机 ↔ U 盘互传**：长按文件「复制到 U 盘…」/「剪切到 U 盘…」，跳到 U 盘页浏览到目标目录后落地；反向同样。U 盘改读写挂载（原来只读，往里复制必失败）
-- **记住密码移到解密页**：输完密码才出现开关，开启时弹悬浮窗说明风险、滑动确认；已记住时可直接关掉；每次重新开启都会再问
-- **未记住时开机跳过转圈**，直接显示输密码页；自动解密完成直接进首页
-- **文件管理多选**：全选 / 复制 / 移动 / 批量删除
-- **下拉控制中心**：四个磁贴（WLAN、截图、重启、熄屏）+ 亮度与振动两条胶囊滑条
-- **主页账户行**：小米账户头像 + 设备名
-- **解密提速**：准备阶段 5.54 s → 1.84 s
-- **更新页显示本次更新**：从 release 说明里取 4 条要点
-- **崩溃可查**：panic 位置写入内核日志，重启后仍能翻到
-- **首页合并**：机型卡片并入账户行，点整行进详情页；锁屏滑块收窄居中
-- **U 盘多分区**：每个分区挂到独立目录，第一层列分区；首页去搜索框、设置去关于/更新
-
-逐条清单见 `docs/audit/changes-from-upstream-0.3.1.md`，版本序见 `docs/CHANGES.md`。
-
-## 下载与刷入
-
-到 [Releases](../../releases) 下最新的 `.img` 与 `SHA256SUMS`，校验后：
-
-```sh
-fastboot devices
-fastboot getvar current-slot                 # 本机是 b
-fastboot flash recovery_b skyward-pudding-20261118-0.3.15-OS4.0.6.0.XPCCNXM.img
-fastboot reboot
-adb reboot recovery                          # 从系统进，别用 fastboot reboot recovery
-```
-
-- 需要已解锁 BL
-- 只动 recovery 分区，`boot` / `init_boot` 不碰
-- 出问题刷回原厂 recovery 即可恢复
-
-## 校验
+镜像里带五份 `device-<sku>.toml`，开机按 SKU 选；日志第一行会写明选了哪份：
 
 ```
-镜像    skyward-pudding-20261118-0.3.15-OS4.0.6.0.XPCCNXM.img  104857600 字节
-sha256  e08ec86826ce208867fea224134a208cee4aee023a8750f903cb41aa99a03762
-md5     67a5e86b53f5c79971605954e684aa74
-zip     skyward-v0.3.15-pudding-OS4.0.6.0.XPCCNXM.zip  46413597 字节（更新器用）
-sha256  48212ddc8f316849cdb1da4e324f2ab3d2a89722df855bf2635518fa049a7d34
+the configuration for popsicle is /skyward/device-popsicle.toml
 ```
 
-## 从源码重建
+## 解密：真根因
 
-```sh
-# 1) 取上游（基线是 v0.3.1）
-curl -L -o skyward.tar.gz https://codeload.github.com/kirklin/skyward/tar.gz/refs/tags/v0.3.1
-tar xzf skyward.tar.gz
-cd skyward-0.3.1
+pudding 长期解不开，报 `IWeaver is not running` 或
+`the call failed in the driver with error -2147483646`。
 
-# 2) 打本仓库的补丁（58 个文件、14 个新增，干跑零失败）
-patch -p1 < ../patches/skyward-pudding-v0.3.15.patch
+**根因不在密码、权限或协议**：pudding 的 eSE 是 ST54，接口 `/dev/st54spi_gpio`，
+而 recovery 的 `[modules] load` 里只有 `stm_nfc_i2c`、**没有 `stm_st54se_gpio`**。于是
 
-# 3) 交叉编译（宿主 aarch64 也能编，见 docs/开发记录.md 的“两个坑”）
-rustup target add aarch64-linux-android
-cargo build --release -p skyward --target aarch64-linux-android
-
-# 4) 换进 ramdisk、重打包并补 AVB
-python3 scripts/avbwrap.py ramdisk.lz4 out.img
+```
+android.hardware.secure_element-service.qti: STM device node /dev/st54spi_gpio does not exist
 ```
 
-`scripts/avbwrap.py` 的用法：把新 ramdisk 打包成 boot v4 镜像，并按原厂布局补 AVB 头与尾（自检能把原包逐字节重建）。
+eSE 不出现 → OMAPI 空转 → Thales weaver 注册不上 → 只能退回 gatekeeper；
+而 gatekeeper 在这批机器上对安全世界的调用**永远回 `[255,255,255,255,…]`**
+（`header length 4294967295`），同一毫秒内侧的 keymint 却能拿到真版本 ——
+200 / 900 / 1800 ms 重试、先用 keymint 预热 TA，全都救不回来。
 
-## recovery 里的「检查更新」
+补上驱动后整条链走通：
 
-这一版起，REC 里的「设置 → 关于 → 检查更新」问的是**本仓库**，不是上游：
-
-- 地址写在 `device.toml` 的 `[update] skyward`，指向 `docs/update.json`（走 `gh-proxy.com` 镜像）
-- 本机实测下载速度：直连 `github.com` 71 KB/s、`ghfast.top` 500 KB/s、`ghproxy.net` 335 KB/s、**`gh-proxy.com` 1.5 MB/s**，取最快的
-- Release 里的 `skyward-v0.3.15-pudding-OS4.0.6.0.XPCCNXM.zip`（只含一个 `.img`）就是更新器要的格式；`docs/update.json` 里的 `digest` 与 `size` 必须和它一致
-- 发新版时：传 zip → 改 `docs/update.json` 的 `tag_name`/`size`/`digest`/URL → 提交。镜像不行就换 `[update] skyward` 的地址，不用重新编译
-
-## 上游更新了怎么办
-
-**不要用 REC 里的「检查更新」**：它问的是上游 `kirklin/skyward` 的 release，只认 `skyward-<tag>-pudding-*.zip`。上游没有 pudding 包时按了没用；真发了 pudding 包，它会直接覆盖 recovery 分区，把这份的改动全冲掉。
-
-正确做法是重编，`scripts/update-upstream.sh` 把流程固化了：
-
-```sh
-RAMDISK=/path/to/ramdisk scripts/update-upstream.sh v0.3.0
+```
+stm_st54se_gpio → eSE1 → se_omapi → weaver(Thales / NXP) → weaver_first 解 sp
 ```
 
-补丁冲突的文件清单与手工合并办法见 `docs/开发记录.md` 第 11 节。
+**gatekeeper 全程不参与**，约 4.8 秒解开。17 Pro Max 走 NXP 那条（`nxp-nci`）同样通。
 
+**不再需要「先去系统里重设一次锁屏密码」。**
 
-## 用 GitHub Actions 构建
+## 其它已修
 
-`.github/workflows/build.yml`：按 tag（`v*`）或手动触发，整份 `.img` 在 GitHub 的机器上编出来。
+- **背屏机型触控**：17 Pro / 17 Pro Max 有背屏，枚举时先到的常是背屏那块；原来
+  「第一个 direct+multitouch 就当主屏」，改成比坐标范围面积，大的那块才是主屏
+- **震动**：17PM 的 CS40L26 需要 ramdisk 里有 `cs40l26*` 十个固件，否则 probe 失败、
+  根本没有 force-feedback 设备；震动初始化失败也**不再拦 UI**（曾因一个 `?` 导致黑屏）
+- **开机 0.4 秒黑屏**：解锁页壁纸原来是 4 MB 原图，改成缩到 540×1200 存 PNG（约 139 KB），
+  换壁纸与升级都会自动重生成
+- **界面接「前景」**：文件列表、路径条、Toast、下拉面板都跟随主题；文件列表与路径条
+  在绘制时把壁纸铺回来，背景就是壁纸本身
+- **大壁纸保护**：原图超过屏幕两倍先降采样，内存降到约 1/4
 
-需要的地址（Settings → Secrets and variables → Actions；`DEPOT_URL` 已配好，一般不用动）：
+## 安装
 
-| secret | 内容 |
-|---|---|
-| `DEPOT_URL` | tar.gz 的直链（本仓库已作为 `depot` release 的资产提供，变量已设好） |
-| `DEPOT_TOKEN` | 地址需要令牌时才填；本仓库是公开的，留空即可 |
+zip 就是镜像，recovery 的「版本更新」页可直接用；也可解出 img 用 fastboot 刷 recovery 分区。
 
-产出：`skyward-pudding-<日期>-<tag>-OS4.0.6.0.XPCCNXM.img` + `SHA256SUMS`，作为 artifact 留存；tag 触发时自动挂到该 tag 的 Release。
+首次从旧版本升级（仓库改名前的那几版）需要手动刷一次——旧版的更新检查写的是
+`mariusarva/skyward-pudding`，改名后 GitHub 返回 301，它不跟随重定向。这一版起指向新仓库，
+以后能在 rec 里直接升级。
 
-**动手前要准备的两样**（都不进仓库）：
+## 源码与补丁
 
-```sh
-# 1) 底座的 ramdisk（任意一份打包好的都能用，CI 会换掉里面的 recovery）
-lz4 -l -12 ramdisk.cpio ramdisk.lz4
+`patches/` 下按版本放补丁。v0.5.24 那份是**相对 v0.5.23 树的增量**（87 文件）；
+完整复现需要先打 v0.5.22 的全量补丁（相对上游 v0.5.0）再依次叠加。
 
-# 2) 打包模板：把原厂 recovery 镜像裁成 avbwrap.py 需要的最小长度
-python3 - <<'EOF'
-import struct
-d = open('orig.img','rb').read()
-ks, rs, _, _ = struct.unpack_from('<IIII', d, 8)
-L = ((4096 + rs) + 4095) // 4096 * 4096
-mini = bytearray(d[:1584]) + bytearray(L - 1584) + bytearray(d[L:L+512]) + bytearray(d[-64:])
-open('orig-min.img','wb').write(bytes(mini))
-EOF
+## 已知问题
 
-tar czf depot.tar.gz ramdisk.lz4 orig-min.img   # 上传这个，把直链填进 DEPOT_URL
-```
+- 文件管理列表的壁纸在滚动后可能出现**图案重复**（行画布复用导致），只影响观感，
+  不影响刷机与解密，下一版修
+- `byron` / `nezha` 的安全元件类型尚未确认（三种驱动都加载着，实际用哪条要看真机日志）
 
-## 版本号的写法
+## 授权
 
-从 `v0.2.27` 起用**三段式**（与上游 `kirklin/skyward` 一致）：semver 要 `主.次.修订`，纯数字 tag 会让更新检查解析失败。早先的 `v25`/`v26`/`v27` 是纯数字，解析器现在也容错，但新版本一律三段式。
-
-## 文件名里的版本
-
-文件名用**本机运行的系统版本**（OS4.0.6.0.XPCCNXM）。recovery 的 ramdisk 底座仍取自 OS4.0.4.0 的原厂 recovery，记在 `device.toml` 的 `[stock]`；两者不冲突——recovery 挂载的是装机系统的分区，版本是运行时从属性读出来的，`[stock]` 只给 `skyward-pack` 用。
-
-## 已知限制
-
-- 只针对 `pudding` / OS4.0.6.0.XPCCNXM 验证过，其他机型不要刷
-- 记住密码（锁屏与 WiFi）都是**明文**存在 `/metadata`（0600，root），恢复出厂会清；锁屏密码在解锁页点一下取消，WiFi 在设置里关开关
-- WiFi 自动连接只试一次：网络不在范围或加入失败不会重试，需要手动在 WLAN 页连
-- recovery 里没有 OMAPI，Thales weaver 起不来，所以走的是 gatekeeper 那条路（不影响解密）
-- 触摸面板驱动要 4.5 秒才起来，前几秒只能按键，之后自动恢复（等待窗口 10 秒）
-- 槽位页的事务号（`GET_ACTIVE=1` / `IS_BOOTABLE=6` / `IS_SUCCESSFUL=7` / `SET_ACTIVE_SLOT=9`）来自上游，本机以 `recovery slot` 自证；如果你的机型打印 `the boot control says slot N starts next`，说明事务号要整体后移
-
-## 许可
-
-沿用上游 GPL-3.0。本仓库的补丁与脚本同样以 GPL-3.0 发布；镜像内含 AOSP recovery 组件与 Skyward，来源与修改见 `patches/` 与 `docs/开发记录.md`。
-
-## 换机型或换 ROM 时：weaver_first
-
-`device.toml` 的 `[data] weaver_first` 决定 `sp-handle` 指向 weaver 绑定 blob 时走哪条路：
-
-- `false`（本机默认）：直接改用同一用户里带 `.secdis` + `.pwd` 的那个 gatekeeper 绑定 blob。适合 weaver 在恢复里跑不起来的机器（这台是 Thales weaver，只经 OMAPI 访问安全元件）。
-- `true`：先按官方语义用 weaver 解，weaver 不应答再回退。适合 NXP 或 Goodix eSE 的机器。
-
-判据只有一条：`/odm/lib64/` 或 `/vendor/lib64/` 里那个 weaver 的 `.so` 是否依赖 `android.se.omapi-V1-ndk.so`。依赖它，就是 Thales 那类，恢复里起不来，保持 `false`。
+GPL-3.0，与上游一致。
