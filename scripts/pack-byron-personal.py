@@ -119,7 +119,8 @@ def replace_recovery(archive, binary):
             byron = b'codename = "byron"' in archive[start:end]
     require(found is not None and byron, "base image does not contain the Recovery executable and byron configuration")
     offset, start, end = found
-    header = archive[offset:offset + 54] + f"{len(binary):08x}".encode() + archive[offset + 62:start]
+    # GNU cpio writes these size fields with uppercase hex digits.
+    header = archive[offset:offset + 54] + f"{len(binary):08X}".encode() + archive[offset + 62:start]
     padding = b"\x00" * (aligned(len(binary), 4) - len(binary))
     return archive[:offset] + header + binary + padding + archive[end:]
 
