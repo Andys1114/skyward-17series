@@ -4,6 +4,8 @@
 
 `0.5.47-byron.2` 供小米 17 Max（`byron`）使用。OTA 安装器与界面共用硬件 SKU 对应的配置，继续检查更新包的 `pre-device`。Skyward 更新检查指向 `Andys1114/skyward-17series`。 [版本说明与验证记录](docs/releases/v0.5.47-byron.2.md) · [维护交接](docs/HANDOFF.md)
 
+已校验的 Recovery 镜像和 SHA-256 清单可从仓库下载。 [镜像下载目录](images/v0.5.47-byron.2/)
+
 源码补丁以 kirklin/skyward v0.5.0 为基线，包含上游公开的 v0.5.47 改动和机型校验修复。公开补丁缺少 `blobs.rs` 和 `crypto_note.rs`。此分支补齐 protector 选择，按机型配置保留 Weaver 路径，并将解密诊断写入内核日志。
 
 在 Linux x86_64 上准备 Rust 1.100.0 的 `aarch64-linux-android` 目标、Android NDK r29、Python 3.11+、`liblz4.so.1` 和 `flock`，然后运行下列命令。

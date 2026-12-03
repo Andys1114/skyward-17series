@@ -6,7 +6,7 @@
 
 截至 2026 年 12 月 3 日，主机端通过 1,133 项测试，跳过 2 项外网探测。Android Release 已编译和打包，已核验 Android Boot v4、AVB Recovery 摘要、`byron` 配置、AArch64 可执行文件和 ZIP 内镜像的一致性。真机刷写、OTA 安装和 GitHub Actions 运行仍待验证。
 
-Release 目前是草稿，三个附件待上传。当前云环境的上传请求收到 `uploads.github.com` 的 HTTP 401，继续发布需要可以上传附件的 GitHub 授权。 [Release 草稿](https://github.com/Andys1114/skyward-17series/releases/tag/untagged-b781c6dcc205560a12a5)
+镜像和 SHA-256 清单已放入仓库的版本目录。Release 目前是草稿，当前云环境的上传请求收到 `uploads.github.com` 的 HTTP 401。 [镜像下载目录](../images/v0.5.47-byron.2/) · [Release 草稿](https://github.com/Andys1114/skyward-17series/releases/tag/untagged-b781c6dcc205560a12a5)
 
 ## 源码和构建入口
 
