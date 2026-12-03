@@ -1,5 +1,19 @@
 # Skyward for Xiaomi 17 series
 
+## 17 Max 自用分支
+
+`byron-personal` 构建 `0.5.47-byron.1`，供小米 17 Max（`byron`）使用。OTA 安装器与界面共用硬件 SKU 对应的配置，继续检查更新包的 `pre-device`。Skyward 更新检查指向 `Andys1114/skyward-17series`。
+
+源码补丁以 kirklin/skyward v0.5.0 为基线，包含上游公开的 v0.5.47 改动和机型校验修复。公开补丁缺少 `blobs.rs` 和 `crypto_note.rs`。此分支补齐 protector 选择，按机型配置保留 Weaver 路径，并将解密诊断写入内核日志。
+
+在 Linux x86_64 上准备 Rust 1.100.0 的 `aarch64-linux-android` 目标、Android NDK r29、Python 3.11+ 和 `liblz4.so.1`，然后运行：
+
+```sh
+ANDROID_NDK_HOME=/path/to/android-ndk-r29 sh scripts/build-byron-personal.sh
+```
+
+脚本校验上游源码归档和原始 v0.5.47 镜像的 SHA-256，重新编译并替换 ramdisk 中的 Recovery 可执行文件。`build/byron-personal/dist/` 包含 IMG、ZIP 和 `SHA256SUMS`。
+
 小米 17 系列可用的 Skyward recovery：**解密 data + 刷第三方包/官改包 + 双系统**都通。
 
 **一个镜像支持五台机器**，运行时按 `ro.boot.hardware.sku` 自己选配置。
