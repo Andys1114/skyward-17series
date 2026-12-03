@@ -3,6 +3,7 @@
 
 import argparse
 import ctypes
+import errno
 import hashlib
 import re
 import struct
@@ -125,10 +126,53 @@ def replace_recovery(archive, binary):
     return archive[:offset] + header + binary + padding + archive[end:]
 
 
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def publish(image, output, version):
+    output.mkdir(parents=True, exist_ok=True)
+    final = output / version
+    name = f"skyward-v{version}-byron-personal"
+    with tempfile.TemporaryDirectory(prefix=f".{version}-", dir=output) as tmp:
+        stage = Path(tmp)
+        img_path = stage / f"{name}.img"
+        zip_path = stage / f"{name}.zip"
+        img_path.write_bytes(image)
+        member = zipfile.ZipInfo(img_path.name)
+        with zipfile.ZipFile(zip_path, "w") as archive:
+            archive.writestr(member, image, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+        with zipfile.ZipFile(zip_path) as archive:
+            require(archive.read(img_path.name) == image, "ZIP image did not round-trip")
+
+        checksums = {path.name: digest(path) for path in (img_path, zip_path)}
+        require(checksums[img_path.name] == hashlib.sha256(image).hexdigest(), "IMG did not round-trip")
+        manifest = "".join(f"{checksum}  {filename}\n" for filename, checksum in checksums.items())
+        (stage / "SHA256SUMS").write_text(manifest, encoding="utf-8")
+
+        # Rename within the same filesystem after both artifacts have passed
+        # verification. An existing publication has a non-empty directory.
+        try:
+            stage.rename(final)
+        except OSError as error:
+            if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                raise
+            require(
+                final.is_dir() and not final.is_symlink()
+                and {path.name for path in final.iterdir()} == {*checksums, "SHA256SUMS"}
+                and (final / "SHA256SUMS").read_text(encoding="utf-8") == manifest
+                and all(digest(final / filename) == checksum for filename, checksum in checksums.items()),
+                f"published artifacts differ in {final}; use a new version or build directory",
+            )
+
+    print(f"Published artifacts in {final}")
+    print(manifest, end="")
+
+
 def pack(base_zip, executable, output, version):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-byron\.[0-9]+", version) is not None, "expected a byron personal version")
-    with base_zip.open("rb") as stream:
-        require(hashlib.file_digest(stream, "sha256").hexdigest() == BASE_SHA256, "unexpected base ZIP hash")
+    require(digest(base_zip) == BASE_SHA256, "unexpected base ZIP hash")
     with zipfile.ZipFile(base_zip) as archive:
         name, = archive.namelist()
         require(name.endswith(".img") and archive.getinfo(name).file_size == PARTITION_SIZE, "expected one recovery IMG")
@@ -153,22 +197,7 @@ def pack(base_zip, executable, output, version):
     old_binary, = (original[start:end] for name, _, start, end, _ in entries(original) if name == RECOVERY)
     require(replace_recovery(unpacked, old_binary) == original, "another ramdisk entry changed")
 
-    output.mkdir(parents=True, exist_ok=True)
-    name = f"skyward-v{version}-byron-personal"
-    img_path = output / f"{name}.img"
-    zip_path = output / f"{name}.zip"
-    img_path.write_bytes(image)
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        archive.write(img_path, arcname=img_path.name)
-    with zipfile.ZipFile(zip_path) as archive:
-        require(archive.read(img_path.name) == image, "ZIP image did not round-trip")
-
-    lines = []
-    for path in (img_path, zip_path):
-        with path.open("rb") as stream:
-            lines.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {path.name}\n")
-    (output / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
-    print("".join(lines), end="")
+    publish(image, output, version)
 
 
 if __name__ == "__main__":

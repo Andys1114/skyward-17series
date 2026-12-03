@@ -1,142 +1,40 @@
-name: build
-
-# 手动触发才构建整份镜像。tag 不再触发，Release 也不再自动挂 img：
-#
-# 需要两个仓库 secret（Settings → Secrets and variables → Actions）：
-#   DEPOT_URL    底座包的下载地址（一个 tar.gz，里面至少要有）
-#                   ramdisk.lz4   已解开的 ramdisk 用 lz4 -l -12 压出来的那份
-#                   orig.img      打包用的模板（原厂 recovery 镜像，avbwrap.py 要读它的头和 AVB 模板）
-#   DEPOT_TOKEN  DEPOT_URL 需要的令牌，没有就留空
-#
-# 发布用的镜像是本机出的那份；这一份是拿仓库 patch 重编的，只留作 artifact 对照。
+name: Build byron personal recovery
 
 on:
   workflow_dispatch:
-    inputs:
-      release:
-        description: '写进二进制的发布号，例如 0.2.55'
-        required: true
-        default: '0.2.55'
-      upstream:
-        description: '补丁基于哪个上游 tag，例如 v0.3.1'
-        required: true
-        default: 'v0.3.1'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-
-      - name: 工具
-        run: sudo apt-get update && sudo apt-get install -y lz4 cpio patch
-
-      - name: Rust 与 aarch64 目标
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          targets: aarch64-linux-android
+          persist-credentials: false
 
-      - name: Android NDK
+      - name: Install build tools
         run: |
-          set -e
+          sudo apt-get update
+          sudo apt-get install -y liblz4-1
+          rustup toolchain install 1.100.0 --profile minimal --target aarch64-linux-android
+
+      - name: Install Android NDK r29
+        run: |
           curl -fL --retry 3 -o "$RUNNER_TEMP/ndk.zip" \
             https://dl.google.com/android/repository/android-ndk-r29-linux.zip
+          # Linux archive checksum published by Android Developers.
+          printf '%s  %s\n' '87e2bb7e9be5d6a1c6cdf5ec40dd4e0c6d07c30b' "$RUNNER_TEMP/ndk.zip" | sha1sum -c -
           unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
           echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r29" >> "$GITHUB_ENV"
 
-      - name: 取上游源码并打补丁
-        run: |
-          set -euxo pipefail
-          # 补丁基于哪个上游 tag，由手动触发时的输入决定（v0.2.0 那条线用 v0.2.0，
-          # 现在这条线用 v0.3.1）。
-          URL=https://codeload.github.com/kirklin/skyward/tar.gz/refs/tags/${{ inputs.upstream }}
-          echo "取 $URL"
-          curl -fL --retry 3 -o upstream.tar.gz "$URL"
-          ls -l upstream.tar.gz
-          mkdir -p src
-          tar xzf upstream.tar.gz -C src --strip-components=1
-          ls src | head
-          # 优先用与这次发布号同名的补丁，没有再取最新的一份。
-          PATCH=patches/skyward-pudding-v${{ inputs.release }}.patch
-          [ -f "$PATCH" ] || PATCH=$(ls -1 patches/skyward-pudding-*.patch | sort -V | tail -1)
-          echo "补丁：$PATCH"
-          cd src
-          # 补丁里有二进制（拼音词典数据、字体、测试用 so），GNU patch 不支持
-          # "GIT binary patch" 段，会报 "git binary diffs are not supported" 并跳过，
-          # 编到 skyward-ui/build.rs 生成词典时才炸。用 git apply 落二进制（2026-11-26）。
-          git init -q
-          git apply --whitespace=nowarn --verbose "../$PATCH" 2>&1 | tail -5
-          if find . -name '*.rej' | head -1 | grep -q .; then
-            echo "补丁有冲突："
-            find . -name '*.rej' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \;
-            exit 1
-          fi
-          echo "补丁打上了"
+      - name: Build and verify recovery
+        run: sh scripts/build-byron-personal.sh
 
-      - name: 交叉编译
-        run: |
-          set -e
-          NDK="$ANDROID_NDK_HOME"
-          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-          BUILTINS=$(dirname "$(find "$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" \
-            -name 'libclang_rt.builtins-aarch64-android.a' | head -1)")
-          CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
-          ls -l "$CLANG"
-          printf '#!/bin/sh\nexec "%s" --target=aarch64-linux-android30 --sysroot="%s" -rtlib=compiler-rt -L"%s" "$@"\n' \
-            "$CLANG" "$SYSROOT" "$BUILTINS" > /tmp/cc-aarch64.sh
-          cat /tmp/cc-aarch64.sh
-          chmod +x /tmp/cc-aarch64.sh
-          RELEASE="${{ github.event.inputs.release || github.ref_name }}"
-          RELEASE="${RELEASE#v}"
-          echo "发布号：$RELEASE"
-          export CC_aarch64_linux_android=/tmp/cc-aarch64.sh
-          # skyward-ui/build.rs 编拼音词典的 C++（.cpp）用 cc 的 cpp(true)，走 CXX；
-          # 只设 CC 不够，cc 会去找 aarch64-linux-android-clang++ 报 ToolNotFound。
-          # clang 按扩展名 .cpp 自动当 C++ 编，同一个包装脚本即可（2026-11-26）。
-          export CXX_aarch64_linux_android=/tmp/cc-aarch64.sh
-          export AR_aarch64_linux_android=ar
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/tmp/cc-aarch64.sh
-          export SKYWARD_RELEASE="$RELEASE"
-          cd src
-          cargo build --release -p skyward --target aarch64-linux-android
-
-      - name: 取底座
-        env:
-          DEPOT_URL: ${{ vars.DEPOT_URL || secrets.DEPOT_URL }}
-          DEPOT_TOKEN: ${{ secrets.DEPOT_TOKEN }}
-        run: |
-          set -e
-          [ -n "$DEPOT_URL" ] || { echo "没有 DEPOT_URL" >&2; exit 1; }
-          if [ -n "$DEPOT_TOKEN" ]; then
-            curl -fL --retry 3 -H "Authorization: Bearer $DEPOT_TOKEN" -o depot.tgz "$DEPOT_URL"
-          else
-            curl -fL --retry 3 -o depot.tgz "$DEPOT_URL"
-          fi
-          mkdir -p depot && tar xzf depot.tgz -C depot
-          ls -l depot
-
-      - name: 换进 ramdisk 并补 AVB
-        run: |
-          set -e
-          lz4 -d -f depot/ramdisk.lz4 base.cpio
-          mkdir -p root
-          (cd root && cpio -idm --quiet < ../base.cpio)
-          cp src/target/aarch64-linux-android/release/skyward root/system/bin/recovery
-          chmod 755 root/system/bin/recovery
-          (cd root && find . -print0 | cpio --null -o -H newc --owner=0:0 --reproducible > ../new.cpio 2>/dev/null)
-          lz4 -l -12 -f new.cpio ramdisk_new.lz4
-          cp depot/orig.img orig.img
-          NAME="skyward-pudding-$(date +%Y%m%d)-${{ github.ref_name }}-OS4.0.6.0.XPCCNXM.img"
-          python3 scripts/avbwrap.py ramdisk_new.lz4 "$NAME"
-          sha256sum "$NAME" | tee SHA256SUMS
-          echo "NAME=$NAME" >> "$GITHUB_ENV"
-
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: image
-          path: |
-            skyward-pudding-*.img
-            SHA256SUMS
+          name: skyward-byron-personal
+          path: build/byron-personal/dist/
+          if-no-files-found: error
+          compression-level: 0

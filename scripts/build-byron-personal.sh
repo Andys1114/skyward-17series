@@ -3,25 +3,36 @@ set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 build_dir=${BYRON_BUILD_DIR:-"$repo/build/byron-personal"}
-release=0.5.47-byron.1
+release=0.5.47-byron.2
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to Android NDK r29}"
-bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-[ -x "$bin/aarch64-linux-android30-clang" ] || { echo "Android NDK r29 (Linux x86_64) not found in $ANDROID_NDK_HOME" >&2; exit 1; }
+ndk=$(cd "$ANDROID_NDK_HOME" && pwd)
+bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+if ! grep -qx 'Pkg.Revision = 29.0.14206865' "$ndk/source.properties" ||
+    [ ! -x "$bin/aarch64-linux-android30-clang" ]; then
+    echo "Android NDK r29 (Linux x86_64) not found in $ndk" >&2
+    exit 1
+fi
 
 mkdir -p "$build_dir"
 build_dir=$(cd "$build_dir" && pwd)
+# The cached downloads and Cargo's final executable are shared by builds.
+exec 9>"$build_dir/.build.lock"
+flock 9
 
-download() {
+download() (
     file=$1
     url=$2
     checksum=$3
     if [ ! -f "$file" ]; then
-        curl -fL --retry 3 -o "$file.part" "$url"
-        printf '%s  %s\n' "$checksum" "$file.part" | sha256sum -c -
-        mv "$file.part" "$file"
+        part=$(mktemp "$file.part.XXXXXX")
+        trap 'rm -f "$part"' EXIT
+        trap 'exit 1' HUP INT TERM
+        curl -fL --retry 3 -o "$part" "$url"
+        printf '%s  %s\n' "$checksum" "$part" | sha256sum -c -
+        mv "$part" "$file"
     fi
     printf '%s  %s\n' "$checksum" "$file" | sha256sum -c -
-}
+)
 
 upstream="$build_dir/upstream-v0.5.0.tgz"
 base="$build_dir/recovery-v0.5.47.zip"
@@ -31,6 +42,8 @@ download "$base" https://github.com/mariusarva/skyward-17series/releases/downloa
     2548ac526625f48f90927b18de6dc4aab1ec04ace155ecccc0d7f40286f261cd
 
 source_dir=$(mktemp -d "$build_dir/src.XXXXXX")
+trap 'rm -rf "$source_dir"' EXIT
+trap 'exit 1' HUP INT TERM
 tar xzf "$upstream" -C "$source_dir" --strip-components=1
 git -C "$source_dir" init -q
 git -C "$source_dir" apply --whitespace=nowarn "$repo/patches/skyward-byron-personal-v0.5.47.patch"
