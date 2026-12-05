@@ -3,7 +3,7 @@ set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 build_dir=${BYRON_BUILD_DIR:-"$repo/build/byron-personal"}
-release=0.5.47-byron.2
+release=0.5.47-byron.3
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to Android NDK r29}"
 ndk=$(cd "$ANDROID_NDK_HOME" && pwd)
 bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -49,12 +49,27 @@ git -C "$source_dir" init -q
 git -C "$source_dir" apply --whitespace=nowarn "$repo/patches/skyward-byron-personal-v0.5.47.patch"
 
 export SKYWARD_RELEASE="$release"
-export CARGO_TARGET_DIR="$build_dir/target"
-export CC_aarch64_linux_android="$bin/aarch64-linux-android30-clang"
-export CXX_aarch64_linux_android="$bin/aarch64-linux-android30-clang++"
+export CARGO_TARGET_DIR="$build_dir/target/byron-mapped"
+export SKYWARD_SOURCE_DIR="$source_dir"
+export SKYWARD_NDK_BIN="$bin"
+SKYWARD_CARGO_HOME=$(realpath -m -- "${CARGO_HOME:-$HOME/.cargo}")
+export SKYWARD_CARGO_HOME
+export ANDROID_NDK_HOME="$ndk"
+
+# Keep the changing physical paths out of both the binary and Cargo's
+# hashed Rust flags. The wrapper adds the mappings to each compiler call.
+export RUSTC_WRAPPER="$repo/scripts/byron-compiler.sh"
+tools="$CARGO_TARGET_DIR/compiler"
+mkdir -p "$tools"
+for driver in aarch64-linux-android30-clang aarch64-linux-android30-clang++; do
+    ln -sf "$RUSTC_WRAPPER" "$tools/$driver"
+done
+export CC_aarch64_linux_android="$tools/aarch64-linux-android30-clang"
+export CXX_aarch64_linux_android="$tools/aarch64-linux-android30-clang++"
 export AR_aarch64_linux_android="$bin/llvm-ar"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android30-clang"
 (cd "$source_dir" && cargo +1.100.0 build --locked --release -p skyward --target aarch64-linux-android)
 
 python3 "$repo/scripts/pack-byron-personal.py" "$base" \
-    "$CARGO_TARGET_DIR/aarch64-linux-android/release/skyward" "$build_dir/dist" "$release"
+    "$CARGO_TARGET_DIR/aarch64-linux-android/release/skyward" "$build_dir/dist" "$release" \
+    --byron-config "$source_dir/devices/byron.toml"

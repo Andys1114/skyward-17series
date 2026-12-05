@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Replace the Recovery executable in the original 17-series release image."""
+"""Update the Recovery executable and byron backup configuration in the base image."""
 
 import argparse
 import ctypes
 import errno
 import hashlib
+import json
 import re
 import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -20,6 +22,8 @@ PARTITION_SIZE = 100 * 1024 * 1024
 BLOCK_SIZE = 8 * 1024 * 1024
 LZ4_MAGIC = bytes.fromhex("02214c18")
 RECOVERY = b"system/bin/recovery"
+BYRON_CONFIG = b"skyward/device-byron.toml"
+BYRON_EFS = {"modemst1", "modemst2", "fsg", "fsc", "persist"}
 
 
 def require(condition, message):
@@ -109,21 +113,51 @@ def entries(archive):
     raise ValueError("missing newc trailer")
 
 
-def replace_recovery(archive, binary):
-    found = None
-    byron = False
+def recovery_entries(archive):
+    found = {}
     for name, offset, start, end, next_entry in entries(archive):
-        if name == RECOVERY:
-            require(found is None, "duplicate recovery executable")
-            found = offset, start, next_entry
-        elif name == b"skyward/device-byron.toml":
-            byron = b'codename = "byron"' in archive[start:end]
-    require(found is not None and byron, "base image does not contain the Recovery executable and byron configuration")
-    offset, start, end = found
-    # GNU cpio writes these size fields with uppercase hex digits.
-    header = archive[offset:offset + 54] + f"{len(binary):08X}".encode() + archive[offset + 62:start]
-    padding = b"\x00" * (aligned(len(binary), 4) - len(binary))
-    return archive[:offset] + header + binary + padding + archive[end:]
+        if name in (RECOVERY, BYRON_CONFIG):
+            require(name not in found, f"duplicate ramdisk entry {name!r}")
+            found[name] = (offset, start, end, next_entry)
+    require(found.keys() == {RECOVERY, BYRON_CONFIG}, "missing Recovery executable or byron configuration")
+    return found
+
+
+def replace_entries(archive, locations, contents):
+    parts = []
+    previous = 0
+    for name, (offset, start, _, next_entry) in locations.items():
+        data = contents[name]
+        # GNU cpio uses uppercase hex for the size field.
+        parts.extend((archive[previous:offset + 54], f"{len(data):08X}".encode(),
+                      archive[offset + 62:start], data, b"\x00" * (aligned(len(data), 4) - len(data))))
+        previous = next_entry
+    parts.append(archive[previous:])
+    return b"".join(parts)
+
+
+def byron_config(original, source):
+    base = tomllib.loads(original.decode())
+    with source.open("rb") as stream:
+        active = tomllib.load(stream)
+    require(base["device"]["codename"] == active["device"]["codename"] == "byron", "expected byron configurations")
+    backup = active["backup"]
+    require(set(backup) == {"efs", "data_skipped"}, "unexpected byron backup settings")
+    efs = backup["efs"]
+    require(isinstance(efs, list) and len(efs) == len(BYRON_EFS) and set(efs) == BYRON_EFS,
+            "byron EFS partition list is incomplete or unexpected")
+    skipped = backup["data_skipped"]
+    require(isinstance(skipped, list) and skipped and all(isinstance(item, str) and
+            all(part not in ("", ".", "..") for part in item.split("/")) for item in skipped),
+            "invalid byron data backup exclusions")
+    # The pinned base lacks [backup]. Keep its vendor service definitions verbatim.
+    if "backup" in base:
+        require(base["backup"] == backup, "base image contains a different backup section")
+        return original
+    text = "\n[backup]\n" + "".join(f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in backup.items())
+    merged = original + text.encode()
+    require(tomllib.loads(merged.decode()) == {**base, "backup": backup}, "incorrect merged byron configuration")
+    return merged
 
 
 def digest(path):
@@ -170,7 +204,7 @@ def publish(image, output, version):
     print(manifest, end="")
 
 
-def pack(base_zip, executable, output, version):
+def pack(base_zip, executable, output, version, source_config):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-byron\.[0-9]+", version) is not None, "expected a byron personal version")
     require(digest(base_zip) == BASE_SHA256, "unexpected base ZIP hash")
     with zipfile.ZipFile(base_zip) as archive:
@@ -183,7 +217,10 @@ def pack(base_zip, executable, output, version):
 
     lz4 = LegacyLz4()
     original = lz4.decode(ramdisk(base))
-    changed = replace_recovery(original, binary)
+    locations = recovery_entries(original)
+    originals = {name: original[start:end] for name, (_, start, end, _) in locations.items()}
+    changes = {RECOVERY: binary, BYRON_CONFIG: byron_config(originals[BYRON_CONFIG], source_config)}
+    changed = replace_entries(original, locations, changes)
     wrap = Path(__file__).resolve().with_name("avbwrap.py")
     with tempfile.TemporaryDirectory(prefix="skyward-pack-") as tmp:
         work = Path(tmp)
@@ -194,8 +231,10 @@ def pack(base_zip, executable, output, version):
 
     unpacked = lz4.decode(ramdisk(image))
     require(unpacked == changed, "ramdisk did not survive repack")
-    old_binary, = (original[start:end] for name, _, start, end, _ in entries(original) if name == RECOVERY)
-    require(replace_recovery(unpacked, old_binary) == original, "another ramdisk entry changed")
+    locations = recovery_entries(unpacked)
+    for name, (_, start, end, _) in locations.items():
+        require(unpacked[start:end] == changes[name], f"incorrect final ramdisk entry {name!r}")
+    require(replace_entries(unpacked, locations, originals) == original, "another ramdisk entry changed")
 
     publish(image, output, version)
 
@@ -206,5 +245,6 @@ if __name__ == "__main__":
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("version")
+    parser.add_argument("--byron-config", type=Path, required=True)
     arguments = parser.parse_args()
-    pack(arguments.base_zip, arguments.executable, arguments.output, arguments.version)
+    pack(arguments.base_zip, arguments.executable, arguments.output, arguments.version, arguments.byron_config)

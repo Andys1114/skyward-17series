@@ -2,9 +2,7 @@
 
 ## 小米 17 Max 自用版
 
-`0.5.47-byron.2` 供小米 17 Max（`byron`）使用。OTA 安装器与界面共用硬件 SKU 对应的配置，继续检查更新包的 `pre-device`。Skyward 更新检查指向 `Andys1114/skyward-17series`。 [版本说明与验证记录](docs/releases/v0.5.47-byron.2.md) · [维护交接](docs/HANDOFF.md)
-
-已校验的 Recovery 镜像和 SHA-256 清单可从仓库下载。 [镜像下载目录](images/v0.5.47-byron.2/)
+最新构建 `0.5.47-byron.3` 面向小米 17 Max（`byron`）。本版修复 EFS 备份遗漏、裸镜像与启动分区恢复的写前检查，以及手势解锁和应用删除确认。 [版本说明](docs/releases/v0.5.47-byron.3.md) · [IMG、ZIP 与 SHA-256](images/v0.5.47-byron.3/) · [维护交接](docs/HANDOFF.md)
 
 源码补丁以 kirklin/skyward v0.5.0 为基线，包含上游公开的 v0.5.47 改动和机型校验修复。公开补丁缺少 `blobs.rs` 和 `crypto_note.rs`。此分支补齐 protector 选择，按机型配置保留 Weaver 路径，并将解密诊断写入内核日志。
 
@@ -14,7 +12,7 @@
 ANDROID_NDK_HOME=/path/to/android-ndk-r29 sh scripts/build-byron-personal.sh
 ```
 
-脚本校验上游源码归档和原始 v0.5.47 镜像的 SHA-256，重新编译并替换 ramdisk 中的 Recovery 可执行文件。校验完成后，IMG、ZIP 和 `SHA256SUMS` 会一起出现在 `build/byron-personal/dist/0.5.47-byron.2/`。GitHub Actions 的手动构建也使用同一脚本，产物可从运行记录下载。
+脚本校验上游源码归档和原始 v0.5.47 镜像的 SHA-256，重新编译 Recovery，并将源码声明的备份配置合入 ramdisk 中的 byron 机型配置。校验完成后，IMG、ZIP 和 `SHA256SUMS` 会一起出现在 `build/byron-personal/dist/0.5.47-byron.3/`。GitHub Actions 的手动构建也使用同一脚本，产物可从运行记录下载。
 
 升级到 `0.5.47-byron.2` 后，Recovery 解锁需手动输入锁屏凭据。恢复 EFS 需要带有本机设备绑定的备份，恢复 Boot 或 System 只可写入备份时的原槽位。Root 回滚以 Recovery 私有目录中的记录为准；以前存在共享存储里的回滚记录无法用于回滚。`0.5.47-byron.1` 的旧镜像和校验文件可继续单独保存。
 

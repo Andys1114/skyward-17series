@@ -32,6 +32,14 @@ jobs:
       - name: Build and verify recovery
         run: sh scripts/build-byron-personal.sh
 
+      - name: Check reproducibility from a second build directory
+        run: |
+          export BYRON_BUILD_DIR="$RUNNER_TEMP/byron-repeat"
+          mkdir -p "$BYRON_BUILD_DIR"
+          cp build/byron-personal/upstream-v0.5.0.tgz build/byron-personal/recovery-v0.5.47.zip "$BYRON_BUILD_DIR/"
+          sh scripts/build-byron-personal.sh
+          diff -qr build/byron-personal/dist "$BYRON_BUILD_DIR/dist"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: skyward-byron-personal

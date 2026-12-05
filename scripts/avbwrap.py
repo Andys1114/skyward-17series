@@ -1,48 +1,62 @@
-import struct, hashlib, sys
+"""Repack a ramdisk-only Android boot v4 image using its original AVB template."""
 
-PART = 104857600
-VB_SIZE = 512
-DESC = 256          # 描述符起点（vbmeta 头 256 字节、auth 块 0）
-F_SIZE = DESC + 16  # image_size 字段
-F_DIG  = DESC + 140 # sha256 摘要字段
+import argparse
+import hashlib
+import struct
+from pathlib import Path
 
-def template():
-    d = open('orig.img','rb').read()
-    ks, rs, _, _ = struct.unpack_from('<IIII', d, 8)
-    L = ((4096 + rs) + 4095)//4096*4096
-    return d[L:L+VB_SIZE], d[-64:], L
+PAGE = 4096
+HEADER = 1584
+PARTITION = 104857600
+VBMETA = 512
+DESCRIPTOR = 256
+DIGEST = DESCRIPTOR + 140
 
-def wrap(raw, part=PART):
-    L = len(raw); assert L % 4096 == 0
-    vb, foot, _ = template()
-    vb = bytearray(vb); foot = bytearray(foot)
-    struct.pack_into('>Q', vb, F_SIZE, L)
-    vb[F_DIG:F_DIG+32] = hashlib.sha256(raw).digest()
-    struct.pack_into('>Q', foot, 12, L)   # original_image_size
-    struct.pack_into('>Q', foot, 20, L)   # vbmeta_offset
-    struct.pack_into('>Q', foot, 28, VB_SIZE)
-    out = bytearray(raw) + vb + b'\x00'*(part - L - VB_SIZE - 64) + foot
-    assert len(out) == part
-    return bytes(out)
 
-def raw_of(ramdisk):
-    orig = open('orig.img','rb').read()
-    hdr = bytearray(orig[:1584])
-    ram = open(ramdisk,'rb').read() if isinstance(ramdisk,str) else ramdisk
-    struct.pack_into('<I', hdr, 0x08, 0)
-    struct.pack_into('<I', hdr, 0x0c, len(ram))
-    struct.pack_into('<I', hdr, 0x62c, 0)
-    raw = bytearray(hdr) + b'\x00'*((-1584) % 4096) + ram
-    raw += b'\x00'*((-len(raw)) % 4096)
-    return bytes(raw)
+def wrap(base, ramdisk):
+    kernel, old_size, _, header_size = struct.unpack_from("<IIII", base, 8)
+    version, = struct.unpack_from("<I", base, 40)
+    if len(base) != PARTITION or base[:8] != b"ANDROID!" or (kernel, header_size, version) != (0, HEADER, 4):
+        raise ValueError("expected a 100 MiB ramdisk-only boot v4 image")
+    offset = PAGE + (old_size + PAGE - 1) // PAGE * PAGE
+    vb = bytearray(base[offset:offset + VBMETA])
+    footer = bytearray(base[-64:])
+    if (vb[:4] != b"AVB0" or footer[:4] != b"AVBf"
+            or struct.unpack_from(">QQQ", footer, 12) != (offset, offset, VBMETA)
+            or struct.unpack_from(">I", vb, 28)[0] != 0
+            or struct.unpack_from(">QQQ", vb, DESCRIPTOR) != (2, 192, offset)
+            or vb[DIGEST:DIGEST + 32] != hashlib.sha256(base[:offset]).digest()):
+        raise ValueError("unsupported or damaged recovery AVB template")
 
-if __name__ == '__main__':
-    if sys.argv[1] == 'selftest':
-        d = open('orig.img','rb').read()
-        ks, rs, _, _ = struct.unpack_from('<IIII', d, 8)
-        img = wrap(raw_of(d[4096:4096+rs]))
-        print('重建原包与原件逐字节一致:', img == d)
+    header = bytearray(base[:HEADER])
+    struct.pack_into("<I", header, 12, len(ramdisk))
+    struct.pack_into("<I", header, 1580, 0)  # boot signature size
+    raw = header + bytes(PAGE - HEADER) + ramdisk + bytes(-len(ramdisk) % PAGE)
+    size = len(raw)
+    padding = PARTITION - size - VBMETA - len(footer)
+    if padding < 0:
+        raise ValueError("ramdisk exceeds the recovery partition")
+    struct.pack_into(">Q", vb, DESCRIPTOR + 16, size)
+    vb[DIGEST:DIGEST + 32] = hashlib.sha256(raw).digest()
+    struct.pack_into(">QQQ", footer, 12, size, size, VBMETA)
+    return raw + vb + bytes(padding) + footer
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", type=Path, default=Path("orig.img"))
+    parser.add_argument("ramdisk", help="compressed ramdisk path, or selftest")
+    parser.add_argument("output", type=Path, nargs="?")
+    args = parser.parse_args()
+    base = args.base.read_bytes()
+    if args.ramdisk == "selftest":
+        size, = struct.unpack_from("<I", base, 12)
+        if wrap(base, base[PAGE:PAGE + size]) != base:
+            parser.exit(1, "base image did not round-trip\n")
+        print("base image verified")
     else:
-        out = wrap(raw_of(sys.argv[1]))
-        open(sys.argv[2],'wb').write(out)
-        print('写出', sys.argv[2], len(out))
+        if args.output is None:
+            parser.error("an output image path is required")
+        image = wrap(base, Path(args.ramdisk).read_bytes())
+        args.output.write_bytes(image)
+        print("写出", args.output, len(image))
